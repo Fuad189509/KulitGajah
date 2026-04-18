@@ -632,7 +632,24 @@ async function openCamera() {
 
 function captureFrame() {
   if (!stream) return;
-  void predictFrom(el.video, "Kamera");
+  if (el.video.readyState < 2 || !el.video.videoWidth || !el.video.videoHeight) {
+    el.helperText.textContent = "Tunggu kamera siap beberapa detik, lalu coba lagi.";
+    return;
+  }
+
+  stopRealtime();
+  const ctx = el.canvas.getContext("2d", { willReadFrequently: true });
+  el.canvas.width = el.video.videoWidth;
+  el.canvas.height = el.video.videoHeight;
+  ctx.drawImage(el.video, 0, 0, el.canvas.width, el.canvas.height);
+  setMediaMode("canvas");
+  void predictFrom(el.canvas, "Kamera (Snapshot)");
+
+  window.setTimeout(() => {
+    if (!stream) return;
+    setMediaMode("video");
+    if (model) startRealtime();
+  }, 1200);
 }
 
 function closeCamera() {
