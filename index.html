@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Deteksi Kulit Gajah</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <h1>Deteksi Kulit Gajah</h1>
+        <p class="sub">
+          Upload foto atau gunakan kamera untuk memprediksi kondisi kulit: Sehat atau Sakit.
+        </p>
+      </header>
+
+      <section class="card">
+        <div class="row">
+          <div class="status">
+            <div class="dot" id="modelDot" aria-hidden="true"></div>
+            <div>
+              <div class="statusTitle">Model</div>
+              <div class="statusValue" id="modelStatus">Memuat…</div>
+            </div>
+          </div>
+
+          <button class="btn secondary" id="reloadModelBtn" type="button">Muat Ulang Model</button>
+        </div>
+
+        <div class="row wrap">
+          <label class="fileBtn">
+            <input id="fileInput" type="file" accept="image/png,image/jpeg,image/jpg" />
+            Pilih Foto (JPG/PNG)
+          </label>
+
+          <button class="btn" id="openCameraBtn" type="button">Buka Kamera</button>
+          <button class="btn" id="captureBtn" type="button" disabled>Ambil Foto</button>
+          <button class="btn danger" id="closeCameraBtn" type="button" disabled>Tutup Kamera</button>
+        </div>
+
+        <div class="row wrap">
+          <div class="field">
+            <label for="threshold">Ambang keyakinan</label>
+            <div class="rangeRow">
+              <input id="threshold" type="range" min="0.5" max="0.95" step="0.01" value="0.75" />
+              <div class="badge" id="thresholdValue">0.75</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="card">
+          <div class="media">
+            <video id="video" playsinline muted></video>
+            <canvas id="canvas"></canvas>
+            <img id="image" alt="Pratinjau foto" />
+          </div>
+          <div class="helper" id="helperText">
+            Gunakan “Pilih Foto” untuk mengunggah gambar, atau “Buka Kamera” lalu “Ambil Foto”.
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Hasil</h2>
+          <div class="result">
+            <div class="resultLabel" id="resultLabel">Belum ada prediksi</div>
+            <div class="resultMeta" id="resultMeta">—</div>
+          </div>
+          <div class="bars">
+            <div class="barRow">
+              <div class="barName">Sehat</div>
+              <div class="bar">
+                <div class="barFill" id="barHealthy"></div>
+              </div>
+              <div class="barPct" id="pctHealthy">0%</div>
+            </div>
+            <div class="barRow">
+              <div class="barName">Sakit</div>
+              <div class="bar">
+                <div class="barFill danger" id="barSick"></div>
+              </div>
+              <div class="barPct" id="pctSick">0%</div>
+            </div>
+          </div>
+          <div class="note" id="note">
+            Prediksi ini bukan diagnosis medis. Akurasi bergantung pada kualitas data latih dan foto.
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <div class="small">
+          Model harus tersedia di <span class="mono">./model/model.json</span> (TensorFlow.js GraphModel).
+        </div>
+      </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,14 @@
+.DS_Store
+Thumbs.db
+
+.venv/
+__pycache__/
+*.pyc
+
+.wheels/
+captures/
+
+training/output/
+training/__pycache__/
+
+dataset/
