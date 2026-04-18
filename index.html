@@ -90,6 +90,28 @@
         </div>
       </section>
 
+      <section class="card">
+        <h2>Latih Model (Di Browser)</h2>
+        <div class="helper">
+          Pilih foto Sehat dan Sakit, lalu latih. Setelah selesai, download model dan taruh ke folder
+          <span class="mono">model/</span> agar web bisa dipakai real-time.
+        </div>
+        <div class="row wrap">
+          <label class="fileBtn">
+            <input id="healthyTrainInput" type="file" accept="image/png,image/jpeg,image/jpg" multiple />
+            Pilih Foto Sehat
+          </label>
+          <label class="fileBtn">
+            <input id="sickTrainInput" type="file" accept="image/png,image/jpeg,image/jpg" multiple />
+            Pilih Foto Sakit
+          </label>
+          <button class="btn" id="trainBtn" type="button">Latih Model</button>
+          <button class="btn" id="trainFromDatasetBtn" type="button">Latih dari Dataset</button>
+          <button class="btn secondary" id="saveModelBtn" type="button" disabled>Download Model</button>
+        </div>
+        <div class="helper" id="trainStatus">Status: belum dilatih</div>
+      </section>
+
       <footer class="footer">
         <div class="small">
           Model harus tersedia di <span class="mono">./model/model.json</span> (TensorFlow.js GraphModel).
@@ -98,6 +120,6 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
-    <script type="module" src="./app.js"></script>
+    <script type="module" src="./app.js?v=4"></script>
   </body>
 </html>

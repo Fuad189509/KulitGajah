@@ -23,6 +23,12 @@ const el = {
   barSick: document.getElementById("barSick"),
   pctHealthy: document.getElementById("pctHealthy"),
   pctSick: document.getElementById("pctSick"),
+  healthyTrainInput: document.getElementById("healthyTrainInput"),
+  sickTrainInput: document.getElementById("sickTrainInput"),
+  trainBtn: document.getElementById("trainBtn"),
+  trainFromDatasetBtn: document.getElementById("trainFromDatasetBtn"),
+  saveModelBtn: document.getElementById("saveModelBtn"),
+  trainStatus: document.getElementById("trainStatus"),
 };
 
 let model = null;
@@ -32,6 +38,7 @@ let realtimeEnabled = false;
 let realtimeRafId = 0;
 let realtimeLastMs = 0;
 const REALTIME_INTERVAL_MS = 300;
+let forcedBackend = null;
 
 function setModelStatus(state, text) {
   el.modelStatus.textContent = text;
@@ -85,6 +92,29 @@ function startRealtime() {
 function setCameraButtons(active) {
   el.captureBtn.disabled = !active;
   el.closeCameraBtn.disabled = !active;
+}
+
+async function ensureStableBackend() {
+  if (forcedBackend) return;
+  const candidates = ["webgl", "cpu"];
+  for (const name of candidates) {
+    try {
+      const ok = await tf.setBackend(name);
+      await tf.ready();
+      if (ok) {
+        forcedBackend = name;
+        return;
+      }
+    } catch {
+      continue;
+    }
+  }
+  forcedBackend = tf.getBackend();
+}
+
+function errToText(err) {
+  if (err instanceof Error) return err.stack || err.message;
+  return String(err);
 }
 
 function clamp01(x) {
@@ -173,6 +203,41 @@ function makeInputTensorFromSource(source) {
   });
 }
 
+function makeImageTensorFromSource(source) {
+  const off = document.createElement("canvas");
+  drawCenterCropToCanvas(source, off, INPUT_SIZE);
+  return tf.tidy(() => tf.browser.fromPixels(off).toFloat().div(127.5).sub(1));
+}
+
+function buildCnnModel() {
+  const m = tf.sequential();
+  m.add(
+    tf.layers.conv2d({
+      inputShape: [INPUT_SIZE, INPUT_SIZE, 3],
+      filters: 16,
+      kernelSize: 3,
+      padding: "same",
+      activation: "relu",
+    })
+  );
+  m.add(tf.layers.maxPooling2d({ poolSize: 2 }));
+  m.add(tf.layers.conv2d({ filters: 32, kernelSize: 3, padding: "same", activation: "relu" }));
+  m.add(tf.layers.maxPooling2d({ poolSize: 2 }));
+  m.add(tf.layers.conv2d({ filters: 64, kernelSize: 3, padding: "same", activation: "relu" }));
+  m.add(tf.layers.maxPooling2d({ poolSize: 2 }));
+  m.add(tf.layers.flatten());
+  m.add(tf.layers.dropout({ rate: 0.25 }));
+  m.add(tf.layers.dense({ units: 64, activation: "relu" }));
+  m.add(tf.layers.dropout({ rate: 0.2 }));
+  m.add(tf.layers.dense({ units: 2, activation: "softmax" }));
+  m.compile({
+    optimizer: tf.train.adam(0.0005),
+    loss: "sparseCategoricalCrossentropy",
+    metrics: ["accuracy"],
+  });
+  return m;
+}
+
 async function runModel(inputTensor) {
   if (!model) throw new Error("Model belum dimuat.");
   let y;
@@ -195,6 +260,8 @@ function looksLikeProbabilities(a, b) {
 async function predictFrom(source, sourceLabel) {
   if (!model) {
     updateResultEmpty("Model belum siap");
+    el.helperText.textContent =
+      "Model belum ada. Latih dulu di bagian “Latih Model (Di Browser)” atau taruh model di folder model/.";
     return;
   }
   if (predicting) return;
@@ -274,12 +341,257 @@ async function loadModel() {
     dummy.dispose();
 
     setModelStatus("ok", `Siap (${modelType})`);
+    el.saveModelBtn.disabled = true;
+    if (stream) startRealtime();
   } catch (err) {
     model = null;
-    setModelStatus("err", "Gagal memuat");
+    setModelStatus("err", "Belum ada");
     const msg = err instanceof Error ? err.message : String(err);
-    el.helperText.textContent = `Model tidak bisa dimuat. Pastikan file ada di ${MODEL_URL}. Detail: ${msg}`;
+    el.helperText.textContent = `Model belum ada di ${MODEL_URL}. Kamu bisa latih di browser. Detail: ${msg}`;
   }
+}
+
+function loadImageFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error(`Gagal membaca file: ${file.name}`));
+    };
+    img.src = url;
+  });
+}
+
+function parseDirectoryListingToImageUrls(html, baseUrl) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const anchors = Array.from(doc.querySelectorAll("a[href]"));
+  const urls = [];
+
+  for (const a of anchors) {
+    const href = a.getAttribute("href") || "";
+    if (!href || href === "../") continue;
+    const u = new URL(href, baseUrl).href;
+    const lower = u.toLowerCase();
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")) urls.push(u);
+  }
+
+  return urls;
+}
+
+async function listDatasetUrls(folderPath) {
+  const url = new URL(folderPath, window.location.href).href;
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Tidak bisa akses ${folderPath} (HTTP ${res.status})`);
+  const html = await res.text();
+  return parseDirectoryListingToImageUrls(html, url);
+}
+
+function loadImageFromUrl(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Gagal memuat gambar: ${url}`));
+    img.src = url;
+  });
+}
+
+function shuffled(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+async function trainInBrowser() {
+  try {
+    await ensureStableBackend();
+    el.trainBtn.disabled = true;
+    el.trainFromDatasetBtn.disabled = true;
+    el.saveModelBtn.disabled = true;
+
+    const healthyFiles = Array.from(el.healthyTrainInput.files || []);
+    const sickFiles = Array.from(el.sickTrainInput.files || []);
+    if (healthyFiles.length < 2 || sickFiles.length < 2) {
+      el.trainStatus.textContent = "Status: minimal 2 foto Sehat dan 2 foto Sakit";
+      return;
+    }
+    labels = ["Sehat", "Sakit"];
+    el.trainStatus.textContent = "Status: memuat gambar…";
+
+    const xsList = [];
+    const ysList = [];
+
+    for (let i = 0; i < healthyFiles.length; i += 1) {
+      const img = await loadImageFromFile(healthyFiles[i]);
+      xsList.push(makeImageTensorFromSource(img));
+      ysList.push(0);
+      el.trainStatus.textContent = `Status: memuat Sehat ${i + 1}/${healthyFiles.length}`;
+      await tf.nextFrame();
+    }
+
+    for (let i = 0; i < sickFiles.length; i += 1) {
+      const img = await loadImageFromFile(sickFiles[i]);
+      xsList.push(makeImageTensorFromSource(img));
+      ysList.push(1);
+      el.trainStatus.textContent = `Status: memuat Sakit ${i + 1}/${sickFiles.length}`;
+      await tf.nextFrame();
+    }
+
+    const xs = tf.stack(xsList);
+    const ys = tf.tensor1d(ysList, "float32");
+    for (const t of xsList) t.dispose();
+
+    el.trainStatus.textContent = "Status: melatih model…";
+    const cnn = buildCnnModel();
+
+    await cnn.fit(xs, ys, {
+      epochs: 10,
+      batchSize: 8,
+      validationSplit: 0.2,
+      shuffle: true,
+      callbacks: {
+        onEpochEnd: async (epoch, logs) => {
+          const acc = Number(logs?.acc ?? logs?.accuracy ?? 0);
+          const valAcc = Number(logs?.val_acc ?? logs?.val_accuracy ?? 0);
+          const loss = Number(logs?.loss ?? 0);
+          el.trainStatus.textContent = `Status: epoch ${epoch + 1}/10 • acc ${fmtPct(
+            acc
+          )} • val ${fmtPct(valAcc)} • loss ${loss.toFixed(4)}`;
+          await tf.nextFrame();
+        },
+      },
+    });
+
+    xs.dispose();
+    ys.dispose();
+
+    model?.dispose?.();
+    model = cnn;
+    modelType = "LayersModel";
+    setModelStatus("ok", "Siap (LayersModel)");
+    el.saveModelBtn.disabled = false;
+    el.trainStatus.textContent = "Status: selesai. Klik “Download Model”.";
+
+    if (stream) startRealtime();
+  } catch (err) {
+    el.trainStatus.textContent = `Status: gagal (${errToText(err)})`;
+  } finally {
+    el.trainBtn.disabled = false;
+    el.trainFromDatasetBtn.disabled = false;
+  }
+}
+
+async function trainFromDatasetFolder() {
+  try {
+    await ensureStableBackend();
+    el.trainBtn.disabled = true;
+    el.trainFromDatasetBtn.disabled = true;
+    el.saveModelBtn.disabled = true;
+    labels = ["Sehat", "Sakit"];
+
+    el.trainStatus.textContent = "Status: membaca dataset/Sehat dan dataset/Sakit…";
+    const sehatUrlsAll = await listDatasetUrls("./dataset/Sehat/");
+    const sakitUrlsAll = await listDatasetUrls("./dataset/Sakit/");
+
+    if (sehatUrlsAll.length < 2 || sakitUrlsAll.length < 2) {
+      el.trainStatus.textContent = `Status: dataset kurang. Sehat=${sehatUrlsAll.length}, Sakit=${sakitUrlsAll.length}`;
+      return;
+    }
+
+    const MAX_PER_CLASS = 80;
+    const sehatUrls = shuffled(sehatUrlsAll).slice(0, MAX_PER_CLASS);
+    const sakitUrls = shuffled(sakitUrlsAll).slice(0, MAX_PER_CLASS);
+
+    el.trainStatus.textContent = `Status: memuat dataset… (Sehat ${sehatUrls.length}, Sakit ${sakitUrls.length})`;
+
+    const xsList = [];
+    const ysList = [];
+
+    for (let i = 0; i < sehatUrls.length; i += 1) {
+      const img = await loadImageFromUrl(sehatUrls[i]);
+      xsList.push(makeImageTensorFromSource(img));
+      ysList.push(0);
+      el.trainStatus.textContent = `Status: memuat Sehat ${i + 1}/${sehatUrls.length}`;
+      await tf.nextFrame();
+    }
+
+    for (let i = 0; i < sakitUrls.length; i += 1) {
+      const img = await loadImageFromUrl(sakitUrls[i]);
+      xsList.push(makeImageTensorFromSource(img));
+      ysList.push(1);
+      el.trainStatus.textContent = `Status: memuat Sakit ${i + 1}/${sakitUrls.length}`;
+      await tf.nextFrame();
+    }
+
+    const xs = tf.stack(xsList);
+    const ys = tf.tensor1d(ysList, "float32");
+    for (const t of xsList) t.dispose();
+
+    el.trainStatus.textContent = "Status: melatih model…";
+    const cnn = buildCnnModel();
+
+    await cnn.fit(xs, ys, {
+      epochs: 10,
+      batchSize: 8,
+      validationSplit: 0.2,
+      shuffle: true,
+      callbacks: {
+        onEpochEnd: async (epoch, logs) => {
+          const acc = Number(logs?.acc ?? logs?.accuracy ?? 0);
+          const valAcc = Number(logs?.val_acc ?? logs?.val_accuracy ?? 0);
+          const loss = Number(logs?.loss ?? 0);
+          el.trainStatus.textContent = `Status: epoch ${epoch + 1}/10 • acc ${fmtPct(
+            acc
+          )} • val ${fmtPct(valAcc)} • loss ${loss.toFixed(4)}`;
+          await tf.nextFrame();
+        },
+      },
+    });
+
+    xs.dispose();
+    ys.dispose();
+
+    model?.dispose?.();
+    model = cnn;
+    modelType = "LayersModel";
+    setModelStatus("ok", "Siap (LayersModel)");
+    el.saveModelBtn.disabled = false;
+    el.trainStatus.textContent = "Status: selesai. Klik “Download Model”.";
+
+    if (stream) startRealtime();
+  } catch (err) {
+    el.trainStatus.textContent = `Status: gagal (${errToText(err)})`;
+  } finally {
+    el.trainBtn.disabled = false;
+    el.trainFromDatasetBtn.disabled = false;
+  }
+}
+
+async function downloadMetadata() {
+  const meta = { labels };
+  const blob = new Blob([JSON.stringify(meta, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "metadata.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function saveTrainedModel() {
+  if (!model || typeof model.save !== "function") return;
+  await model.save("downloads://model");
+  await downloadMetadata();
 }
 
 async function openCamera() {
@@ -301,8 +613,14 @@ async function openCamera() {
     await el.video.play();
 
     setCameraButtons(true);
-    startRealtime();
-    el.helperText.textContent = "Kamera aktif. Deteksi berjalan real-time.";
+    if (model) {
+      startRealtime();
+      el.helperText.textContent = "Kamera aktif. Deteksi berjalan real-time.";
+    } else {
+      stopRealtime();
+      el.helperText.textContent =
+        "Kamera aktif, tapi model belum ada. Latih dulu di bagian “Latih Model (Di Browser)” atau taruh model di folder model/.";
+    }
   } catch (err) {
     stopStream();
     setCameraButtons(false);
@@ -345,6 +663,9 @@ function bindUI() {
   el.openCameraBtn.addEventListener("click", () => void openCamera());
   el.captureBtn.addEventListener("click", () => captureFrame());
   el.closeCameraBtn.addEventListener("click", () => closeCamera());
+  el.trainBtn.addEventListener("click", () => void trainInBrowser());
+  el.trainFromDatasetBtn.addEventListener("click", () => void trainFromDatasetFolder());
+  el.saveModelBtn.addEventListener("click", () => void saveTrainedModel());
 
   el.fileInput.addEventListener("change", (e) => {
     const input = e.currentTarget;
@@ -362,6 +683,7 @@ function bindUI() {
 }
 
 async function main() {
+  await ensureStableBackend();
   setThresholdUI();
   bindUI();
   updateResultEmpty("Belum ada prediksi");
