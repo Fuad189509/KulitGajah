@@ -4,42 +4,584 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Deteksi Kulit Gajah</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;400;600;700;900&family=Barlow:wght@300;400;500&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./styles.css" />
+    <style>
+      /* ============================
+         RESET & BASE
+      ============================ */
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+      :root {
+        --bg:        #090c0e;
+        --bg2:       #0d1217;
+        --bg3:       #111820;
+        --border:    #1e2d38;
+        --border2:   #28404f;
+        --green:     #00e5a0;
+        --green-dim: #00875f;
+        --green-glow:#00e5a040;
+        --red:       #ff3d5a;
+        --red-dim:   #991a30;
+        --red-glow:  #ff3d5a30;
+        --amber:     #ffb020;
+        --text:      #cdd9e0;
+        --text-dim:  #5a7a8a;
+        --text-faint:#2e4554;
+        --mono:      'Share Tech Mono', monospace;
+        --head:      'Barlow Condensed', sans-serif;
+        --body:      'Barlow', sans-serif;
+      }
+
+      html { scroll-behavior: smooth; }
+
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--body);
+        font-weight: 300;
+        min-height: 100vh;
+        overflow-x: hidden;
+      }
+
+      /* animated scan-line overlay */
+      body::before {
+        content: '';
+        position: fixed; inset: 0;
+        background: repeating-linear-gradient(
+          to bottom,
+          transparent 0px,
+          transparent 2px,
+          rgba(0,0,0,.18) 2px,
+          rgba(0,0,0,.18) 4px
+        );
+        pointer-events: none;
+        z-index: 9999;
+      }
+
+      /* ============================
+         LAYOUT
+      ============================ */
+      .container {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 2rem 1.25rem 4rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+      }
+
+      /* ============================
+         HEADER
+      ============================ */
+      .header {
+        position: relative;
+        padding: 2.5rem 0 1rem;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .header::before {
+        content: '// ELEPHANT DERMOSCOPY SYSTEM v2.4';
+        font-family: var(--mono);
+        font-size: .65rem;
+        color: var(--text-faint);
+        letter-spacing: .12em;
+        display: block;
+        margin-bottom: .75rem;
+      }
+
+      .header h1 {
+        font-family: var(--head);
+        font-weight: 900;
+        font-size: clamp(2.4rem, 6vw, 4.2rem);
+        line-height: .95;
+        letter-spacing: -.01em;
+        text-transform: uppercase;
+        color: #fff;
+      }
+
+      .header h1 span {
+        color: var(--green);
+        text-shadow: 0 0 28px var(--green-glow);
+      }
+
+      .header .sub {
+        margin-top: .9rem;
+        font-size: .95rem;
+        color: var(--text-dim);
+        max-width: 520px;
+        line-height: 1.55;
+      }
+
+      /* corner decoration */
+      .header::after {
+        content: '';
+        position: absolute;
+        top: 2rem; right: 0;
+        width: 120px; height: 120px;
+        background:
+          linear-gradient(var(--green), var(--green)) top left / 1px 100% no-repeat,
+          linear-gradient(var(--green), var(--green)) top left / 100% 1px no-repeat;
+        opacity: .15;
+      }
+
+      /* ============================
+         PANEL (replaces .card)
+      ============================ */
+      .panel {
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: 2px;
+        padding: 1.5rem;
+        position: relative;
+      }
+
+      .panel::before {
+        content: '';
+        position: absolute;
+        top: 0; left: 0;
+        width: 3px; height: 100%;
+        background: linear-gradient(to bottom, var(--green), transparent);
+        border-radius: 2px 0 0 2px;
+      }
+
+      .panel h2 {
+        font-family: var(--head);
+        font-weight: 700;
+        font-size: 1.1rem;
+        letter-spacing: .18em;
+        text-transform: uppercase;
+        color: var(--green);
+        margin-bottom: 1.25rem;
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+      }
+
+      .panel h2::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--border);
+      }
+
+      /* ============================
+         STATUS BAR
+      ============================ */
+      .status-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 1rem;
+      }
+
+      .status-group {
+        display: flex;
+        align-items: center;
+        gap: .85rem;
+      }
+
+      .dot {
+        width: 10px; height: 10px;
+        border-radius: 50%;
+        background: var(--text-faint);
+        flex-shrink: 0;
+        transition: background .3s, box-shadow .3s;
+      }
+
+      .dot.ready   { background: var(--green); box-shadow: 0 0 10px var(--green); }
+      .dot.loading { background: var(--amber); box-shadow: 0 0 10px var(--amber); animation: pulse 1s infinite; }
+      .dot.error   { background: var(--red);   box-shadow: 0 0 10px var(--red); }
+
+      @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.3; } }
+
+      .statusTitle {
+        font-family: var(--mono);
+        font-size: .65rem;
+        color: var(--text-faint);
+        letter-spacing: .1em;
+        text-transform: uppercase;
+      }
+
+      .statusValue {
+        font-family: var(--mono);
+        font-size: .85rem;
+        color: var(--text);
+        margin-top: .15rem;
+      }
+
+      /* ============================
+         BUTTONS
+      ============================ */
+      .btn {
+        font-family: var(--head);
+        font-weight: 600;
+        font-size: .8rem;
+        letter-spacing: .15em;
+        text-transform: uppercase;
+        border: 1px solid var(--green-dim);
+        background: transparent;
+        color: var(--green);
+        padding: .5rem 1.15rem;
+        border-radius: 1px;
+        cursor: pointer;
+        transition: background .18s, box-shadow .18s, border-color .18s;
+        white-space: nowrap;
+      }
+
+      .btn:hover:not(:disabled) {
+        background: var(--green-glow);
+        border-color: var(--green);
+        box-shadow: 0 0 18px var(--green-glow);
+      }
+
+      .btn:disabled { opacity: .3; cursor: not-allowed; }
+
+      .btn.secondary {
+        border-color: var(--border2);
+        color: var(--text-dim);
+      }
+
+      .btn.secondary:hover:not(:disabled) {
+        background: #ffffff0a;
+        border-color: var(--text-dim);
+        box-shadow: none;
+        color: var(--text);
+      }
+
+      .btn.danger {
+        border-color: var(--red-dim);
+        color: var(--red);
+      }
+
+      .btn.danger:hover:not(:disabled) {
+        background: var(--red-glow);
+        border-color: var(--red);
+        box-shadow: 0 0 18px var(--red-glow);
+      }
+
+      .fileBtn {
+        font-family: var(--head);
+        font-weight: 600;
+        font-size: .8rem;
+        letter-spacing: .15em;
+        text-transform: uppercase;
+        border: 1px solid var(--border2);
+        background: transparent;
+        color: var(--text-dim);
+        padding: .5rem 1.15rem;
+        border-radius: 1px;
+        cursor: pointer;
+        transition: background .18s, border-color .18s, color .18s;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .fileBtn:hover {
+        background: #ffffff08;
+        border-color: var(--text-dim);
+        color: var(--text);
+      }
+
+      .fileBtn input[type="file"] { display: none; }
+
+      /* ============================
+         ROW / TOOLBAR
+      ============================ */
+      .row {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        flex-wrap: wrap;
+      }
+
+      .row + .row { margin-top: 1rem; }
+
+      /* ============================
+         THRESHOLD SLIDER
+      ============================ */
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: .4rem;
+      }
+
+      .field label {
+        font-family: var(--mono);
+        font-size: .65rem;
+        color: var(--text-faint);
+        letter-spacing: .1em;
+        text-transform: uppercase;
+      }
+
+      .rangeRow {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+      }
+
+      input[type="range"] {
+        -webkit-appearance: none;
+        width: 180px;
+        height: 4px;
+        background: var(--border2);
+        border-radius: 0;
+        outline: none;
+      }
+
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 14px; height: 14px;
+        background: var(--green);
+        border-radius: 50%;
+        cursor: pointer;
+        box-shadow: 0 0 8px var(--green);
+      }
+
+      .badge {
+        font-family: var(--mono);
+        font-size: .8rem;
+        color: var(--green);
+        background: var(--bg3);
+        border: 1px solid var(--border2);
+        padding: .2rem .55rem;
+        border-radius: 1px;
+        min-width: 3rem;
+        text-align: center;
+      }
+
+      /* ============================
+         MAIN GRID
+      ============================ */
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1.25rem;
+      }
+
+      @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+
+      /* ============================
+         MEDIA PREVIEW
+      ============================ */
+      .media {
+        position: relative;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 1px;
+        aspect-ratio: 4/3;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      /* crosshair overlay */
+      .media::before, .media::after {
+        content: '';
+        position: absolute;
+        background: var(--green);
+        opacity: .12;
+        z-index: 2;
+        pointer-events: none;
+      }
+
+      .media::before { width: 1px; height: 100%; left: 50%; top: 0; }
+      .media::after  { height: 1px; width: 100%; top: 50%; left: 0; }
+
+      .media video,
+      .media canvas,
+      .media img {
+        width: 100%; height: 100%;
+        object-fit: cover;
+        display: none;
+        position: absolute;
+        inset: 0;
+      }
+
+      .helper {
+        font-size: .8rem;
+        color: var(--text-faint);
+        margin-top: .85rem;
+        line-height: 1.55;
+      }
+
+      /* ============================
+         RESULTS
+      ============================ */
+      .result {
+        margin-bottom: 1.25rem;
+      }
+
+      .resultLabel {
+        font-family: var(--head);
+        font-weight: 900;
+        font-size: 2rem;
+        letter-spacing: .05em;
+        text-transform: uppercase;
+        color: var(--text-dim);
+        line-height: 1;
+      }
+
+      .resultLabel.healthy { color: var(--green); text-shadow: 0 0 24px var(--green-glow); }
+      .resultLabel.sick    { color: var(--red);   text-shadow: 0 0 24px var(--red-glow); }
+
+      .resultMeta {
+        font-family: var(--mono);
+        font-size: .72rem;
+        color: var(--text-faint);
+        margin-top: .35rem;
+        letter-spacing: .08em;
+      }
+
+      /* Bars */
+      .bars { display: flex; flex-direction: column; gap: .85rem; }
+
+      .barRow {
+        display: grid;
+        grid-template-columns: 52px 1fr 44px;
+        align-items: center;
+        gap: .6rem;
+      }
+
+      .barName {
+        font-family: var(--mono);
+        font-size: .65rem;
+        letter-spacing: .1em;
+        text-transform: uppercase;
+        color: var(--text-dim);
+      }
+
+      .bar {
+        height: 6px;
+        background: var(--border);
+        border-radius: 0;
+        overflow: hidden;
+      }
+
+      .barFill {
+        height: 100%;
+        width: 0%;
+        background: var(--green);
+        box-shadow: 0 0 8px var(--green-glow);
+        transition: width .5s cubic-bezier(.23,1,.32,1);
+        border-radius: 0;
+      }
+
+      .barFill.danger {
+        background: var(--red);
+        box-shadow: 0 0 8px var(--red-glow);
+      }
+
+      .barPct {
+        font-family: var(--mono);
+        font-size: .72rem;
+        color: var(--text-dim);
+        text-align: right;
+      }
+
+      .note {
+        margin-top: 1.25rem;
+        font-size: .75rem;
+        color: var(--text-faint);
+        border-left: 2px solid var(--border2);
+        padding-left: .75rem;
+        line-height: 1.55;
+      }
+
+      /* ============================
+         TRAINING SECTION
+      ============================ */
+      #trainStatus {
+        margin-top: .85rem;
+        font-family: var(--mono);
+        font-size: .75rem;
+        color: var(--text-dim);
+        padding: .6rem .85rem;
+        background: var(--bg3);
+        border: 1px solid var(--border);
+        border-radius: 1px;
+      }
+
+      /* ============================
+         FOOTER
+      ============================ */
+      .footer {
+        border-top: 1px solid var(--border);
+        padding-top: 1rem;
+        text-align: center;
+      }
+
+      .small {
+        font-family: var(--mono);
+        font-size: .65rem;
+        color: var(--text-faint);
+        letter-spacing: .08em;
+      }
+
+      .mono {
+        font-family: var(--mono);
+        color: var(--green);
+        font-size: .8em;
+      }
+
+      /* ============================
+         SECTION LABEL TAG
+      ============================ */
+      .tag {
+        font-family: var(--mono);
+        font-size: .6rem;
+        letter-spacing: .18em;
+        text-transform: uppercase;
+        color: var(--text-faint);
+        background: var(--bg3);
+        border: 1px solid var(--border);
+        padding: .15rem .5rem;
+        border-radius: 1px;
+        display: inline-block;
+        margin-bottom: .75rem;
+      }
+    </style>
   </head>
   <body>
     <div class="container">
+
+      <!-- HEADER -->
       <header class="header">
-        <h1>Deteksi Kulit Gajah</h1>
+        <h1>Deteksi <span>Kulit</span> Gajah</h1>
         <p class="sub">
           Upload foto atau gunakan kamera untuk memprediksi kondisi kulit: Sehat atau Sakit.
         </p>
       </header>
 
-      <section class="card">
-        <div class="row">
-          <div class="status">
+      <!-- CONTROL PANEL -->
+      <section class="panel">
+        <span class="tag">System Status</span>
+        <div class="status-bar">
+          <div class="status-group">
             <div class="dot" id="modelDot" aria-hidden="true"></div>
             <div>
               <div class="statusTitle">Model</div>
               <div class="statusValue" id="modelStatus">Memuat…</div>
             </div>
           </div>
-
           <button class="btn secondary" id="reloadModelBtn" type="button">Muat Ulang Model</button>
         </div>
 
-        <div class="row wrap">
+        <div class="row" style="margin-top:1.25rem;">
           <label class="fileBtn">
             <input id="fileInput" type="file" accept="image/png,image/jpeg,image/jpg" />
             Pilih Foto (JPG/PNG)
           </label>
-
           <button class="btn" id="openCameraBtn" type="button">Buka Kamera</button>
           <button class="btn" id="captureBtn" type="button" disabled>Ambil Foto</button>
           <button class="btn danger" id="closeCameraBtn" type="button" disabled>Tutup Kamera</button>
         </div>
 
-        <div class="row wrap">
+        <div class="row" style="margin-top:1rem;">
           <div class="field">
             <label for="threshold">Ambang keyakinan</label>
             <div class="rangeRow">
@@ -50,20 +592,24 @@
         </div>
       </section>
 
+      <!-- PREVIEW + RESULT -->
       <section class="grid">
-        <div class="card">
+        <!-- Left: Preview -->
+        <div class="panel">
+          <h2>Pratinjau</h2>
           <div class="media">
             <video id="video" playsinline muted></video>
             <canvas id="canvas"></canvas>
             <img id="image" alt="Pratinjau foto" />
           </div>
           <div class="helper" id="helperText">
-            Gunakan “Pilih Foto” untuk mengunggah gambar, atau “Buka Kamera” lalu “Ambil Foto”.
+            Gunakan "Pilih Foto" untuk mengunggah gambar, atau "Buka Kamera" lalu "Ambil Foto".
           </div>
         </div>
 
-        <div class="card">
-          <h2>Hasil</h2>
+        <!-- Right: Result -->
+        <div class="panel">
+          <h2>Hasil Prediksi</h2>
           <div class="result">
             <div class="resultLabel" id="resultLabel">Belum ada prediksi</div>
             <div class="resultMeta" id="resultMeta">—</div>
@@ -90,12 +636,14 @@
         </div>
       </section>
 
-      <section class="card">
-        <h2>Latih Model (Di Browser)</h2>
-        <div class="helper">
+      <!-- TRAINING -->
+      <section class="panel">
+        <h2>Latih Model</h2>
+        <span class="tag">In-Browser Training</span>
+        <p class="helper" style="margin-bottom:1rem;">
           Pilih foto Sehat dan Sakit, lalu latih. Setelah selesai, download model dan taruh ke folder
           <span class="mono">model/</span> agar web bisa dipakai real-time.
-        </div>
+        </p>
         <div class="row wrap">
           <label class="fileBtn">
             <input id="healthyTrainInput" type="file" accept="image/png,image/jpeg,image/jpg" multiple />
@@ -109,14 +657,16 @@
           <button class="btn" id="trainFromDatasetBtn" type="button">Latih dari Dataset</button>
           <button class="btn secondary" id="saveModelBtn" type="button" disabled>Download Model</button>
         </div>
-        <div class="helper" id="trainStatus">Status: belum dilatih</div>
+        <div id="trainStatus">Status: belum dilatih</div>
       </section>
 
+      <!-- FOOTER -->
       <footer class="footer">
-        <div class="small">
+        <p class="small">
           Model harus tersedia di <span class="mono">./model/model.json</span> (TensorFlow.js GraphModel).
-        </div>
+        </p>
       </footer>
+
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
